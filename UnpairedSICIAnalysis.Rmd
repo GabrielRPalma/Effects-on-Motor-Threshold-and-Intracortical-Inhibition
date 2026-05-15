@@ -1,0 +1,237 @@
+---
+title: "Unpaired SICI Analysis"
+author: "Gabriel Palma"
+date: "2025-14-08"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+
+source('00_source.r')
+library(kableExtra)
+sici_data <- read_excel('input_data/NewData/SICItable_unpaired.xlsx')
+colnames(sici_data) <- c('Response', 'Subject', 'EyeState', 'CoilSize', 'Baseline')
+sici_data <- sici_data %>%
+  mutate(Subject = as.factor(Subject), 
+         EyeState = as.factor(EyeState),
+         CoilSize = as.factor(CoilSize)) %>%
+  filter(Subject != '124')
+
+str(sici_data)
+
+sici_data %>%
+  group_by(EyeState, CoilSize) %>%
+  summarise(mean = mean(Response), 
+            sd = sd(Response))
+```
+
+## Methods
+A Linear Mixed Effects Model was fitted to the SICI data, including the effects of eye state and coil size in the linear predictor as fixed and subject as a random effect. Likelihood-ratio (LR) tests were used to assess the significance of the fixed effects. Model goodness-of-fit was assessed via worm plots (van Buuren and Fredriks, 2001\footnote{van Buuren and Fredriks M. (2001) Worm plot: simple diagnostic device for modelling growth reference curves. \textit{Statistics in Medicine}, 20, 1259--1277.}).
+
+## Results
+
+```{r, echo=FALSE}
+library(ggthemes)
+levels(sici_data$CoilSize) <- c("30BFT", "50BFT", "70BF")
+sici_data %>%
+  ggplot(aes(x = CoilSize, y = Response)) +
+  geom_boxplot() +
+  geom_line(aes(group = Subject, color = Subject), alpha = 0.7) +
+  geom_point(aes(color = Subject), size = 1.8, alpha = 0.7) +
+  geom_text(data = function(df) {
+    df %>% 
+      filter(EyeState == first(unique(EyeState))) %>% 
+      slice(1)
+  },
+  aes(x = -Inf, y = Inf, label = "b)"),
+  hjust = 17, vjust = -1, size = 6, fontface = "bold",
+  inherit.aes = FALSE) +
+  facet_wrap(~EyeState) +
+  ylab('Percentage of Inhibition') +
+  xlab('Coil size') +
+  theme_new() +
+  scale_color_manual(values = pals::glasbey(20)) +
+   theme(legend.position = "none") +
+  coord_cartesian(clip = "off") +
+  theme(legend.position = "none",
+        plot.margin = margin(l = 20, r = 15, t = 15, b = 15)) 
+ggsave('Plots/PublicationPlots/SICI_b.tiff', dpi = 600, width = 7, height = 5)
+
+sici_data_copy <- sici_data
+levels(sici_data_copy$EyeState) <- c('Closed', 'Open')
+sici_data_copy %>%
+  ggplot(aes(x = EyeState, y = Response)) +
+  geom_boxplot() +
+  geom_line(aes(group = Subject, color = Subject), alpha = 0.7) +
+  geom_point(aes(color = Subject), size = 1.8, alpha = 0.7) +
+  geom_text(data = function(df) {
+    df %>% 
+      filter(CoilSize == first(unique(CoilSize))) %>% 
+      slice(1)
+  },
+  aes(x = -Inf, y = Inf, label = "a)"),
+  hjust = 4, vjust = -1, size = 6, fontface = "bold",
+  inherit.aes = FALSE) +
+  facet_wrap(~CoilSize) +
+  ylab('Percentage of Inhibition') +
+  xlab('Eye state') + 
+  theme_new() +
+  scale_color_manual(values = pals::glasbey(20)) +
+   theme(legend.position = "none")+
+  coord_cartesian(clip = "off") +
+  theme(legend.position = "none",
+        plot.margin = margin(l = 20, r = 15, t = 15, b = 15))
+ggsave('Plots/PublicationPlots/SICI_a.tiff', dpi = 600, width = 7, height = 5)
+```
+
+## Model selection
+
+```{r, echo=FALSE, include=FALSE}
+fit1 <- gamlss(Response ~ EyeState + CoilSize + Baseline + re(random = ~ 1 | Subject),
+              data = sici_data, family = TF, 
+              control = gamlss.control(n.cyc = 200))
+fit2 <- gamlss(Response ~ EyeState + CoilSize + Baseline + re(random = ~ 1 | Subject),
+              data = sici_data, family = NO)
+fit3 <- gamlss(Response ~ EyeState + CoilSize + Baseline + re(random = ~ 1 | Subject),
+               sigma.formula = ~ CoilSize,
+              data = sici_data, family = NO, 
+              control = gamlss.control(n.cyc = 200))
+```
+
+```{r, echo=FALSE}
+aic_values <- tibble(GAIC(fit1, fit2, fit3))
+aic_values$Model <- rownames(GAIC(fit1, fit2, fit3))
+aic_values$Model <- factor(aic_values$Model)
+levels(aic_values$Model) <- c('T Generalized\nMixed Effects Model', 
+                              'Liner Mixed Effects Model', 
+                              'Normal Gamlss +\nRandom effect')
+aic_values %>%
+  kable("html", escape = FALSE, caption = "AIC results") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed", "responsive")) %>%
+  row_spec(0, bold = TRUE, color = "white", background = "#4a4a4a") 
+
+bic_values <- tibble(BIC(fit1, fit2, fit3))
+bic_values$Model <- rownames(BIC(fit1, fit2, fit3))
+bic_values$Model <- factor(bic_values$Model)
+levels(bic_values$Model) <- c('T Generalized\nMixed Effects Model', 
+                              'Liner Mixed Effects Model', 
+                              'Normal Gamlss +\nRandom effect')
+bic_values %>%
+  kable("html", escape = FALSE, caption = "BIC results") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed", "responsive")) %>%
+  row_spec(0, bold = TRUE, color = "white", background = "#4a4a4a") 
+```
+
+After analysing the BIC and AIC values presented in the previous table, and using worm plots to analyse the goodness of fit. Here is the worm plot for the Linear Mixed Effects Models.
+
+```{r, echo=FALSE}
+wp(fit2)
+```
+
+
+Checking for interaction between coil size and eye state.
+```{r, echo=FALSE, include=FALSE}
+fit2 <- gamlss(Response ~ EyeState * CoilSize + Baseline + re(random = ~ 1 | Subject),
+              data = sici_data, family = NO, 
+              control = gamlss.control(n.cyc = 200))
+```
+
+```{r, echo=FALSE}
+drop1(fit2, what = 'mu')
+```
+
+As the baseline was not significant (DF = 1.23, LRT = 3.81, p-value = 0.07), we remove it from the analysis.
+
+```{r, echo=FALSE, include=FALSE}
+fit2 <- gamlss(Response ~ EyeState * CoilSize  + re(random = ~ 1 | Subject),
+              data = sici_data, family = NO, 
+              control = gamlss.control(n.cyc = 200))
+```
+
+```{r, echo=FALSE}
+drop1(fit2, what = 'mu')
+```
+
+As the interaction was not significant (DF = 2.00, LRT = 0.75, p-value = 0.68), we will analyse each factor separately.
+
+```{r, echo=FALSE}
+fit2 <- gamlss(Response ~ EyeState + CoilSize + re(random = ~ 1 | Subject),
+              data = sici_data, family = NO, 
+              control = gamlss.control(n.cyc = 200))
+
+drop1(fit2, what = 'mu')
+```
+
+As the difference among coils sizes was not significant (DF = 2.21, LRT = 2.59, p-value = 0.31) and the difference between eye states was not significant (DF = 1.00, LRT = 0.69, p-value = 0.40). Here is the relationship between SICI and Baseline.
+
+```{r, echo=FALSE}
+sici_data %>%
+  ggplot(mapping = aes(x = Baseline, y = Response)) +
+  geom_point() +
+  geom_smooth(method = 'lm', se = F) +
+  ylab('SICI') +
+  theme_new()
+
+ 
+```
+
+## Summary tables
+
+```{r, echo=FALSE}
+se <- function(x) sd(x)/sqrt(length(x))
+```
+
+_Lower-case letters denote significant differences between rows, and upper-case letters denote significant differences between columns_
+
+```{r, echo=FALSE}
+table <- sici_data %>%
+  group_by(CoilSize, EyeState) %>%
+  summarise(mean = mean(Response),
+            se = se(Response)) %>%
+  arrange(-mean) %>%
+  mutate(mse = paste0(round(mean, 2), " (", round(se, 2), ")")) %>%
+  dplyr::select(- mean, - se) %>%
+  ungroup() %>%
+  mutate(grouping = c("aA","aA","aA",
+                      "aA","aA","aA"),
+         mse = paste(mse, grouping)) %>%
+  dplyr::select(- grouping) %>%
+  pivot_wider(names_from = EyeState, values_from = mse)
+table %>%
+  kable("html", escape = FALSE, caption = "Average and standard error in parentheses based on the SICI data.") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed", "responsive")) %>%
+  row_spec(0, bold = TRUE, color = "white", background = "#4a4a4a") 
+```
+# Working on estimating the Power of the used model
+```{r, echo=FALSE}
+library(lme4)
+library(simr)
+
+library(simr)
+library(lme4)
+
+# 1. Fit the original model on your pilot data
+fit <- lmer(Response ~ EyeState + CoilSize + (1 | Subject), data = sici_data)
+
+fit_ext <- extend(fit, along = "Subject", n = 21)
+
+# 4. Power for EyeState at n = 21 Subjects
+set.seed(123)
+power_eyestate <- powerSim(
+  fit_ext,
+  test  = fixed("EyeState", "lr"),   # use "z" for glmer; "t"/"lr"/"kr" for lmer
+  nsim  = 300
+)
+print(power_eyestate)
+
+# 5. Power for CoilSize at n = 21 Subjects
+set.seed(123)
+power_coilsize <- powerSim(
+  fit_ext,
+  test  = fixed("CoilSize", "lr"),
+  nsim  = 300
+)
+print(power_coilsize)
+
+```
